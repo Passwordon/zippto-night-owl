@@ -12,6 +12,9 @@ st.markdown("""<style>
 .hero h1{margin:0;padding:0;font-size:28px;color:#fff}.hero p{margin:4px 0 0;color:#cbd5e1}
 .card{background:#16263A;border:1px solid #26405c;border-radius:14px;padding:14px 16px;margin-bottom:12px}
 .card span{color:#94A3B8;font-size:13px}.card b{display:block;font-size:26px}
+.stApp{background:radial-gradient(circle at 85% 0%,#12344a 0,#101B2B 45%)}
+[data-testid="stSidebar"]{border-right:1px solid #26405c}
+.card:hover{border-color:#14B8A6}
 .logo{font-size:30px;font-weight:800;color:#14B8A6}
 </style>""", unsafe_allow_html=True)
 
@@ -41,7 +44,7 @@ def crore(x):
 
 with st.sidebar:
     st.markdown('<div class="logo">🌙 zippto</div>Night Owl analytics', unsafe_allow_html=True)
-    page = st.radio("Menu", ["🏠 Overview", "🌙 Night operations", "💰 Profitability", "🧪 Free delivery test",
+    page = st.radio("Menu", ["🏠 Overview", "🌙 Night operations", "💰 Profitability", "🧪 Free delivery test", "🎯 Decision simulator", "📈 Demand forecast", "🔁 Night habit",
                              "👥 Customers & delivery", "🔎 Drill down", "🛡️ Data quality"])
     st.divider()
     period = st.radio("Period", ["Since launch (28 Sep)", "All 16 weeks"])
@@ -58,7 +61,8 @@ for col, values in picks.items():
 
 st.markdown(f'<div class="hero"><h1>{page}</h1><p>Zippto Night Owl · See every order. Understand every night. · {period}</p></div>', unsafe_allow_html=True)
 
-if df.empty and page not in ("🧪 Free delivery test", "🛡️ Data quality"):
+FIXED = ("🧪 Free delivery test", "🎯 Decision simulator", "📈 Demand forecast", "🔁 Night habit", "🛡️ Data quality")
+if df.empty and page not in FIXED:
     st.info("No orders match these filters. Clear a filter to see data.")
     st.stop()
 
@@ -136,6 +140,76 @@ elif page == "🧪 Free delivery test":
         "Difference": [0.35, 0.097, 0.99, -12.48, -7.47], "95% CI low": [-0.43, 0.067, -4.04, -14.16, -13.77],
         "95% CI high": [1.14, 0.126, 6.28, -10.80, -1.16], "p-value": ["0.38", "<0.001", "0.70", "<0.001", "0.02"]}), hide_index=True)
     st.caption("Intervals from experiment.py. Margins here exclude the fixed night store cost.")
+
+elif page == "🎯 Decision simulator":
+    st.caption("What if? Uses the two levels the experiment measured: everyone pays the night fee, or gets it free. Mixes in between are interpolated. Sidebar filters do not apply.")
+    cities = st.multiselect("Cities that stay open at night", list(CITY_COLORS), default=["Bengaluru", "Mumbai"])
+    share = st.slider("Share of users given free night delivery (%)", 0, 100, 0, 10) / 100
+    n = full[full.since_launch & full.night].copy()
+    weekly = 2300 * 7 * 4  # ₹ per city per week: 4 night stores
+    n["store_share"] = weekly / n.groupby(["city", "week"]).order_id.transform("size")
+    n["before_store"] = n.margin + n.store_share
+    rows = []
+    for city in CITY_COLORS:
+        c = n[n.city == city]
+        def arm(g, users):
+            x = c[c.experiment_group == g]
+            return len(x) * 42000 / users, x.before_store.sum() * 42000 / users
+        (o0, m0), (o1, m1) = arm("control", 20902), arm("free_delivery", 21098)
+        orders, contrib = (1-share)*o0 + share*o1, (1-share)*m0 + share*m1
+        rows.append((city, orders, contrib - weekly*8, orders/(4*56), 2300/(contrib/orders)))
+    r = pd.DataFrame(rows, columns=["city", "orders", "profit", "per_store_night", "break_even"])
+    kept = r[r.city.isin(cities)]
+    total = kept.profit.sum()
+    cards([("Night profit, 8 weeks", money(total), GREEN if total >= 0 else RED),
+           ("Night orders", f"{kept.orders.sum():,.0f}", TEAL),
+           ("Profit per night order", money(total/kept.orders.sum()) if len(kept) else "n/a", GREEN if total >= 0 else RED),
+           ("Cities open", str(len(kept)), AMBER)])
+    fig = go.Figure([go.Bar(name="Orders per store per night", x=r.city, y=r.per_store_night, marker_color=TEAL),
+                     go.Bar(name="Needed to break even", x=r.city, y=r.break_even, marker_color=AMBER)])
+    fig.update_layout(barmode="group")
+    show(fig, "Is each city busy enough at night?")
+    st.caption("Assumes closing a city changes nothing else. Lost customers or day orders are not modelled.")
+
+elif page == "📈 Demand forecast":
+    st.caption("Next 4 weeks of night orders: each weekday's average over the last 4 weeks. Uses the city filter only.")
+    n = full[full.since_launch & full.night]
+    if picks["city"]:
+        n = n[n.city.isin(picks["city"])]
+    daily = n.groupby("date").size()
+    daily.index = pd.to_datetime(daily.index)
+    def predict(history, dates):
+        recent = history.tail(28)
+        avg = recent.groupby(recent.index.dayofweek).mean()
+        return pd.Series([avg[d.dayofweek] for d in dates], index=dates)
+    train, test = daily.iloc[:-14], daily.iloc[-14:]
+    error = ((predict(train, test.index) - test).abs() / test).mean() * 100
+    future = predict(daily, pd.date_range(daily.index[-1] + pd.Timedelta(days=1), periods=28))
+    cards([("Forecast, next 4 weeks", f"{future.sum():,.0f}", TEAL), ("Average per night", f"{future.mean():,.0f}", TEAL),
+           ("Error on last 2 weeks (MAPE)", f"{error:.1f}%", AMBER)])
+    show(go.Figure([go.Scatter(x=daily.index, y=daily.values, name="Actual", line_color=TEAL),
+                    go.Scatter(x=future.index, y=future.values, name="Forecast", line=dict(color=AMBER, dash="dash"))]), "Night orders per day", 420)
+    st.caption("Assumes the current fee mix continues. 8 weeks is a short history, and holidays are not modelled.")
+
+elif page == "🔁 Night habit":
+    st.caption("Do night users order more in the day too? Day orders per customer, 8 weeks before launch vs 8 weeks after. All customers who ordered.")
+    night_ids = set(full[full.since_launch & full.night].customer_id)
+    day = full[~full.night]
+    ids = pd.Index(full.customer_id.unique())
+    t = pd.DataFrame(index=ids)
+    t["Before"] = day[~day.since_launch].customer_id.value_counts()
+    t["After"] = day[day.since_launch].customer_id.value_counts()
+    t = t.fillna(0)
+    t["group"] = ["Night users" if i in night_ids else "Others" for i in t.index]
+    g = t.groupby("group")[["Before", "After"]].mean()
+    change = g.After - g.Before
+    did = change["Night users"] - change["Others"]
+    cards([("Night users: change in day orders", f"{change['Night users']:+.2f}", TEAL),
+           ("Others: change in day orders", f"{change['Others']:+.2f}", MUTED),
+           ("Difference (night minus others)", f"{did:+.2f}", GREEN if did > 0 else RED)])
+    show(px.bar(g.reset_index().melt("group"), x="group", y="value", color="variable", barmode="group",
+                color_discrete_sequence=[MUTED, TEAL], labels={"value": "Day orders per customer"}), "Before vs after launch")
+    st.warning("This is a comparison, not proof: customers chose to order at night, so they may differ from others.")
 
 elif page == "👥 Customers & delivery":
     freq = df.customer_id.value_counts()
