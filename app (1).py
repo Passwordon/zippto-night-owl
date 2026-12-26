@@ -313,22 +313,39 @@ Only 8 weeks of data. City estimates assume everyone behaves like the control gr
 
 elif page == "💬 Ask the data":
     st.caption("Keyword search over your data (not an AI model). Try: night margin in Hyderabad, day AOV, Mumbai refund rate. Sidebar filters apply.")
-    ask = st.chat_input("Ask about orders, GMV, AOV, margin, on time, refund or repeat")
+    ask = st.chat_input("e.g. loss in last week, night margin in Hyderabad and Mumbai")
     if ask:
         t, x, scope = ask.lower(), df, []
-        for c in CITY_COLORS:
-            if c.lower() in t:
-                x, scope = x[x.city == c], scope + [c]
-        for word, flag in [("night", True), ("day", False)]:
-            if re.search(rf"\b{word}\b", t):
-                x, scope = x[x.night == flag], scope + [word]
-        metrics = {"margin": lambda: money(x.margin.mean()) + " per order", "aov": lambda: money(x.gmv.mean()),
-                   "gmv": lambda: crore(x.gmv.sum()), "on time": lambda: f"{x.on_time.mean()*100:.2f}%",
-                   "refund": lambda: f"{x.refund.sum()/x.gmv.sum()*100:.2f}%",
-                   "repeat": lambda: f"{(x.customer_id.value_counts() >= 2).mean()*100:.2f}%", "order": lambda: f"{len(x):,}"}
-        key = next((k for k in metrics if k in t), None)
+        cities = [c for c in CITY_COLORS if c.lower() in t]
+        if cities:
+            x = x[x.city.isin(cities)]
+        night_word, day_word = bool(re.search(r"\bnight\b", t)), bool(re.search(r"\bday\b", t))
+        if night_word != day_word:
+            x = x[x.night == night_word]
+            scope.append("night" if night_word else "day")
+        if "last week" in t and len(x):
+            latest = full.week.max()
+            x = x[x.week == latest]
+            scope.append(f"week starting {latest}")
+        loss = bool(re.search(r"\b(loss|lose|lost|losing)\b", t))
+        if loss and not scope[:1] in (["night"], ["day"]):
+            x = x[x.night]
+            scope.insert(0, "night")
+        def total(d):
+            v = d.margin.sum()
+            return f"{'loss' if v < 0 else 'profit'} of {money(abs(v))} ({money(d.margin.mean())} per order)"
+        metrics = {"margin": lambda d: money(d.margin.mean()) + " per order", "aov": lambda d: money(d.gmv.mean()),
+                   "gmv": lambda d: crore(d.gmv.sum()), "on time": lambda d: f"{d.on_time.mean()*100:.2f}%",
+                   "refund": lambda d: f"{d.refund.sum()/d.gmv.sum()*100:.2f}%",
+                   "repeat": lambda d: f"{(d.customer_id.value_counts() >= 2).mean()*100:.2f}%", "order": lambda d: f"{len(d):,}"}
+        key = "total margin" if loss or "profit" in t else next((k for k in metrics if k in t), None)
+        calc = total if key == "total margin" else metrics.get(key)
         st.chat_message("user").write(ask)
-        if key and len(x) and sum(c.lower() in t for c in CITY_COLORS) < 2:
-            st.chat_message("assistant").write(f"**{key.title()}**: {metrics[key]()}  \n{', '.join(scope) or 'All cities, day and night'} · {period} · {len(x):,} orders")
+        if calc and len(x):
+            lines = [f"**{key.title()}**: {calc(x)}"]
+            if len(cities) > 1:
+                lines += [f"- {c}: {calc(x[x.city == c])}" for c in cities if (x.city == c).any()]
+            lines.append(f"\n{', '.join(scope) or 'day and night'} · {', '.join(cities) or 'all cities'} · {period} · {len(x):,} orders")
+            st.chat_message("assistant").write("\n".join(lines))
         else:
-            st.chat_message("assistant").write("I can't answer that. Ask for one measure and at most one city.")
+            st.chat_message("assistant").write("I can't answer that. Try: loss, margin, orders, GMV, AOV, on time, refund or repeat.")
