@@ -1,21 +1,31 @@
+import re
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
 st.set_page_config(page_title="Zippto Night Owl", page_icon="🌙", layout="wide")
-TEAL, AMBER, RED, GREEN, MUTED = "#14B8A6", "#F59E0B", "#EF4444", "#22C55E", "#94A3B8"
-CITY_COLORS = {"Bengaluru": TEAL, "Mumbai": "#60A5FA", "Gurugram": AMBER, "Hyderabad": "#F472B6"}
+TEAL, AMBER, RED, GREEN, MUTED = "#6D28D9", "#F59E0B", "#E11D48", "#059669", "#A5A7C0"
+CITY_COLORS = {"Bengaluru": "#6D28D9", "Mumbai": "#0EA5E9", "Gurugram": "#F59E0B", "Hyderabad": "#EC4899"}
 
 st.markdown("""<style>
-.hero{background:linear-gradient(120deg,#0f766e,#1e3a5f 55%,#16263A);border-radius:18px;padding:22px 28px;margin-bottom:18px}
-.hero h1{margin:0;padding:0;font-size:28px;color:#fff}.hero p{margin:4px 0 0;color:#cbd5e1}
-.card{background:#16263A;border:1px solid #26405c;border-radius:14px;padding:14px 16px;margin-bottom:12px}
-.card span{color:#94A3B8;font-size:13px}.card b{display:block;font-size:26px}
-.stApp{background:radial-gradient(circle at 85% 0%,#12344a 0,#101B2B 45%)}
-[data-testid="stSidebar"]{border-right:1px solid #26405c}
-.card:hover{border-color:#14B8A6}
-.logo{font-size:30px;font-weight:800;color:#14B8A6}
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;700;800&display=swap');
+html,body,.stApp,p,h1,h2,h3,label,button,input{font-family:'Plus Jakarta Sans',sans-serif}
+[data-testid="stSidebar"]{background:#17153B}
+[data-testid="stSidebar"] p,[data-testid="stSidebar"] label{color:#E8E7FF}
+.st-key-page label{width:100%;padding:8px 12px;border-radius:10px;margin:1px 0}
+.st-key-page label>div:first-child{display:none}
+.st-key-page label:hover{background:#2E2A6B}
+.st-key-page label:has(input:checked){background:#6D28D9}
+.st-key-page label:has(input:checked) p{color:#fff;font-weight:700}
+.st-key-clear button p{color:#17153B}
+.hero{background:linear-gradient(115deg,#17153B,#4C1D95 60%,#7C3AED);border-radius:22px;padding:26px 30px;margin-bottom:20px}
+.hero h1{margin:0;padding:0;font-size:28px;font-weight:800;color:#fff}.hero p{margin:6px 0 0;color:#DDD6FE}
+.card{background:#fff;border:1px solid #E6E6F2;border-radius:18px;padding:16px 18px;margin-bottom:14px;box-shadow:0 6px 20px rgba(23,21,59,.06);transition:.2s}
+.card:hover{transform:translateY(-3px);box-shadow:0 12px 28px rgba(109,40,217,.16)}
+.card span{color:#6B6D8A;font-size:13px;font-weight:500}.card b{display:block;font-size:26px;font-weight:800}
+.logo{font-size:30px;font-weight:800;color:#C4B5FD}
+[data-testid="stPlotlyChart"]{border-radius:18px;overflow:hidden;box-shadow:0 6px 20px rgba(23,21,59,.06)}
 </style>""", unsafe_allow_html=True)
 
 @st.cache_data
@@ -32,9 +42,9 @@ def cards(items):
             col.markdown(f'<div class="card"><span>{label}</span><b style="color:{color}">{value}</b></div>', unsafe_allow_html=True)
 
 def show(fig, title, height=340):
-    fig.update_layout(title=title, height=height, template="plotly_dark", paper_bgcolor="#16263A",
-                      plot_bgcolor="#16263A", margin=dict(l=10, r=10, t=50, b=10), legend_title_text="")
-    st.plotly_chart(fig)
+    fig.update_layout(title=title, height=height, template="plotly_white", paper_bgcolor="#fff", font_family="Plus Jakarta Sans",
+                      plot_bgcolor="#fff", margin=dict(l=10, r=10, t=50, b=10), legend_title_text="")
+    st.plotly_chart(fig, theme=None, config={"scrollZoom": True, "displaylogo": False})
 
 def money(x):
     return f"−₹{abs(x):,.2f}" if x < 0 else f"₹{x:,.2f}"
@@ -45,14 +55,14 @@ def crore(x):
 with st.sidebar:
     st.markdown('<div class="logo">🌙 zippto</div>Night Owl analytics', unsafe_allow_html=True)
     page = st.radio("Menu", ["🏠 Overview", "🌙 Night operations", "💰 Profitability", "🧪 Free delivery test", "🎯 Decision simulator", "📈 Demand forecast", "🔁 Night habit",
-                             "👥 Customers & delivery", "🔎 Drill down", "🛡️ Data quality"])
+                             "👥 Customers & delivery", "🔎 Drill down", "🛡️ Data quality", "✅ 12 answers", "📝 CFO memo", "💬 Ask the data"], key="page", label_visibility="collapsed")
     st.divider()
     period = st.radio("Period", ["Since launch (28 Sep)", "All 16 weeks"])
     base = full[full.since_launch] if period.startswith("Since") else full
     picks = {}
     for col, label in [("city", "City"), ("band", "Hour band"), ("week", "Week starting"), ("experiment_group", "Experiment group")]:
         picks[col] = st.multiselect(label, sorted(full[col].dropna().unique()), placeholder="All", key=col)
-    st.button("Clear filters", on_click=lambda: [st.session_state.update({c: []}) for c in picks])
+    st.button("Clear filters", key="clear", on_click=lambda: [st.session_state.update({c: []}) for c in picks])
 
 df = base
 for col, values in picks.items():
@@ -61,7 +71,7 @@ for col, values in picks.items():
 
 st.markdown(f'<div class="hero"><h1>{page}</h1><p>Zippto Night Owl · See every order. Understand every night. · {period}</p></div>', unsafe_allow_html=True)
 
-FIXED = ("🧪 Free delivery test", "🎯 Decision simulator", "📈 Demand forecast", "🔁 Night habit", "🛡️ Data quality")
+FIXED = ("🧪 Free delivery test", "🎯 Decision simulator", "📈 Demand forecast", "🔁 Night habit", "🛡️ Data quality", "✅ 12 answers", "📝 CFO memo")
 if df.empty and page not in FIXED:
     st.info("No orders match these filters. Clear a filter to see data.")
     st.stop()
@@ -82,8 +92,16 @@ if page == "🏠 Overview":
         w = df.groupby(["week", "city"]).size().reset_index(name="orders")
         show(px.area(w, x="week", y="orders", color="city", color_discrete_map=CITY_COLORS), "Weekly orders by city")
     with b:
-        mix = df.night.map({True: "Night", False: "Day"}).value_counts()
-        show(go.Figure(go.Pie(labels=mix.index, values=mix.values, hole=.65, marker_colors=[TEAL if x == "Day" else AMBER for x in mix.index])), "Day vs night")
+        c = df.groupby("city").size().reset_index(name="orders")
+        fig = px.bar(c, x="city", y="orders", color="city", color_discrete_map=CITY_COLORS)
+        fig.update_layout(title="Click a city for details", height=340, showlegend=False)
+        event = st.plotly_chart(fig, on_select="rerun", key="cityclick")
+    if event.selection.points:
+        city = event.selection.points[0]["x"]
+        x = df[df.city == city]
+        st.subheader(f"{city} in detail")
+        cards([("Orders", f"{len(x):,}", TEAL), ("Night share", f"{x.night.mean()*100:.2f}%", AMBER),
+               ("Margin per order", money(x.margin.mean()), GREEN if x.margin.mean() >= 0 else RED), ("On time", f"{x.on_time.mean()*100:.2f}%", TEAL)])
     w = df.groupby("week").agg(gmv=("gmv", "sum"), aov=("gmv", "mean"), margin=("margin", "mean")).reset_index()
     for col, (y, t) in zip(st.columns(3), [("gmv", "Weekly GMV (₹)"), ("aov", "Average order (₹)"), ("margin", "Margin per order (₹)")]):
         with col:
@@ -109,6 +127,17 @@ elif page == "🌙 Night operations":
 
 elif page == "💰 Profitability":
     st.caption("Margin = 22% × (GMV − discount) + delivery fee − rider − ₹7 packaging − night store cost. Refunds are not subtracted.")
+    net = 0.22 * (df.gmv - df.discount) + df.delivery_fee
+    store = net - df.rider_cost - 7 - df.margin
+    which = st.radio("Margin build-up per order for", ["Night", "Day"], horizontal=True)
+    sel = df.night if which == "Night" else ~df.night
+    if sel.any():
+        vals = [df.gmv[sel].mean(), -(df.gmv - net + df.delivery_fee)[sel].mean(), df.delivery_fee[sel].mean(),
+                -df.rider_cost[sel].mean(), -7, -store[sel].mean(), 0]
+        show(go.Figure(go.Waterfall(x=["GMV", "Goods cost and discount", "Delivery fee", "Rider", "Packaging", "Night store", "Margin"],
+             y=vals, measure=["absolute"] + ["relative"]*5 + ["total"], text=[f"{v:,.1f}" for v in vals[:-1]] + [money(df.margin[sel].mean())])), "From GMV to margin (₹ per order)", 400)
+    st.markdown("**Margin per order (₹) by hour band and city**")
+    st.dataframe(df.pivot_table(index="band", columns="city", values="margin", aggfunc="mean").round(2))
     heat = df.pivot_table(index="city", columns="hour", values="margin", aggfunc="mean").round(1)
     show(px.imshow(heat, color_continuous_scale="RdYlGn", color_continuous_midpoint=0, aspect="auto"), "Margin per order (₹): city × hour")
     a, b = st.columns(2)
@@ -139,6 +168,9 @@ elif page == "🧪 Free delivery test":
         "Per assigned user": ["Night conversion (points)", "Night orders", "Night AOV (₹)", "Night margin (₹)", "All-day margin (₹)"],
         "Difference": [0.35, 0.097, 0.99, -12.48, -7.47], "95% CI low": [-0.43, 0.067, -4.04, -14.16, -13.77],
         "95% CI high": [1.14, 0.126, 6.28, -10.80, -1.16], "p-value": ["0.38", "<0.001", "0.70", "<0.001", "0.02"]}), hide_index=True)
+    st.markdown("**Was the split fair? (before launch)**")
+    st.dataframe(pd.DataFrame({"Check": ["Group size", "Orders per user", "GMV per user", "Margin per user", "City mix"],
+        "p-value": [0.34, 0.83, 0.53, 0.48, 0.49], "Result": ["Balanced"]*5}), hide_index=True)
     st.caption("Intervals from experiment.py. Margins here exclude the fixed night store cost.")
 
 elif page == "🎯 Decision simulator":
@@ -234,10 +266,61 @@ elif page == "🔎 Drill down":
     st.dataframe(t, hide_index=True)
     st.download_button("Download these orders (CSV)", t.to_csv(index=False), f"{store}_{day}.csv", "text/csv")
 
-else:
+elif page == "🛡️ Data quality":
     cards([("Raw rows", "340,249", MUTED), ("After removing duplicates", "336,547", TEAL),
            ("Clean delivered orders", "316,981", GREEN), ("UTC rows converted", "102,224", AMBER)])
     show(go.Figure(go.Waterfall(x=["Raw", "Duplicates", "Test", "Cancelled", "Refund rows", "Clean"],
          measure=["absolute", "relative", "relative", "relative", "relative", "total"],
          y=[340249, -3702, -900, -8661, -10005, 0])), "From raw rows to clean orders")
+    st.dataframe(pd.DataFrame([("Duplicate order rows", "3,702", "One row per order_id, app copy kept"),
+        ("Test orders", "900", "Excluded using is_test"), ("Cancelled orders", "8,661", "Only delivered orders kept"),
+        ("Refunds as negative rows", "10,005", "Linked to the original order"), ("Non-standard city names (raw rows)", "102,359", "13 spellings mapped to 4 cities"),
+        ("UTC timestamps mixed with IST", "102,224", "UTC plus 5 h 30 min")], columns=["Issue", "Rows", "Fix"]), hide_index=True)
     st.markdown("**Pipeline:** Raw CSV → remove duplicates → UTC to IST → fix city names → attach refunds → delivered, non-test orders → metrics → dashboard")
+
+
+elif page == "✅ 12 answers":
+    a = ["316,981", "Bengaluru ₹3.21 cr, Mumbai ₹2.92 cr, Gurugram ₹1.70 cr, Hyderabad ₹1.68 cr", "16.89%", "Night ₹475.08, day ₹575.30",
+         "Night 80.31%, day 66.58%", "Night −₹21.52, day ₹97.17", "Hyderabad, −₹52.14", "85.72%", "Night 2.72%, day 1.81%", "3,702", "102,224",
+         "Free 0.7467, control 0.6501, lift 14.85%"]
+    q = ["Clean delivered orders", "Net GMV by city", "Night order share", "Average order value", "On-time %", "Margin per order",
+         "Worst night city", "Night repeat rate", "Refund rate", "Duplicates removed", "UTC raw rows", "Night orders per assigned user"]
+    st.dataframe(pd.DataFrame({"#": range(1, 13), "Question": q, "Answer": a}), hide_index=True, height=460)
+    with st.expander("Show the SQL behind these answers"):
+        st.code(open("zippto.sql", encoding="utf-8").read(), language="sql")
+
+elif page == "📝 CFO memo":
+    memo = """### Decision
+Stop free night delivery. Keep night delivery, with the fee, in Bengaluru and Mumbai and review in 4 weeks. Pause Gurugram and Hyderabad unless a costed plan closes the gap.
+
+### Evidence
+1. Night orders lose ₹21.52 each; day orders earn ₹97.17.
+2. Free delivery raised night orders 14.85% but cut night margin per user by ₹12.48 (before store cost). The lift faded from 37% to about 0% by week 8.
+3. With the fee for everyone, estimated night margin per order is +₹7.64 in Bengaluru, −₹1.11 in Mumbai, −₹43.29 in Hyderabad and −₹46.43 in Gurugram.
+
+### Risks
+Only 8 weeks of data. City estimates assume everyone behaves like the control group. Effects of pausing cities are untested. Subtracting refunds makes night margin about −₹34."""
+    st.markdown(memo)
+    st.download_button("Download memo", memo, "cfo_memo.md")
+
+elif page == "💬 Ask the data":
+    st.caption("Keyword search over your data (not an AI model). Try: night margin in Hyderabad, day AOV, Mumbai refund rate. Sidebar filters apply.")
+    ask = st.chat_input("Ask about orders, GMV, AOV, margin, on time, refund or repeat")
+    if ask:
+        t, x, scope = ask.lower(), df, []
+        for c in CITY_COLORS:
+            if c.lower() in t:
+                x, scope = x[x.city == c], scope + [c]
+        for word, flag in [("night", True), ("day", False)]:
+            if re.search(rf"\b{word}\b", t):
+                x, scope = x[x.night == flag], scope + [word]
+        metrics = {"margin": lambda: money(x.margin.mean()) + " per order", "aov": lambda: money(x.gmv.mean()),
+                   "gmv": lambda: crore(x.gmv.sum()), "on time": lambda: f"{x.on_time.mean()*100:.2f}%",
+                   "refund": lambda: f"{x.refund.sum()/x.gmv.sum()*100:.2f}%",
+                   "repeat": lambda: f"{(x.customer_id.value_counts() >= 2).mean()*100:.2f}%", "order": lambda: f"{len(x):,}"}
+        key = next((k for k in metrics if k in t), None)
+        st.chat_message("user").write(ask)
+        if key and len(x) and sum(c.lower() in t for c in CITY_COLORS) < 2:
+            st.chat_message("assistant").write(f"**{key.title()}**: {metrics[key]()}  \n{', '.join(scope) or 'All cities, day and night'} · {period} · {len(x):,} orders")
+        else:
+            st.chat_message("assistant").write("I can't answer that. Ask for one measure and at most one city.")
