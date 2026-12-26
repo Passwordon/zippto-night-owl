@@ -1,3 +1,4 @@
+import glob
 import re
 import pandas as pd
 import plotly.express as px
@@ -61,7 +62,10 @@ with st.sidebar:
     base = full[full.since_launch] if period.startswith("Since") else full
     picks = {}
     for col, label in [("city", "City"), ("band", "Hour band"), ("week", "Week starting"), ("experiment_group", "Experiment group")]:
-        picks[col] = st.multiselect(label, sorted(full[col].dropna().unique()), placeholder="All", key=col)
+        options = sorted(base[col].dropna().unique())
+        if col in st.session_state:  # drop choices that do not exist in this period
+            st.session_state[col] = [v for v in st.session_state[col] if v in options]
+        picks[col] = st.multiselect(label, options, placeholder="All", key=col)
     st.button("Clear filters", key="clear", on_click=lambda: [st.session_state.update({c: []}) for c in picks])
 
 df = base
@@ -287,7 +291,11 @@ elif page == "✅ 12 answers":
          "Worst night city", "Night repeat rate", "Refund rate", "Duplicates removed", "UTC raw rows", "Night orders per assigned user"]
     st.dataframe(pd.DataFrame({"#": range(1, 13), "Question": q, "Answer": a}), hide_index=True, height=460)
     with st.expander("Show the SQL behind these answers"):
-        st.code(open("zippto.sql", encoding="utf-8").read(), language="sql")
+        files = sorted(glob.glob("*.sql"))
+        if files:
+            st.code(open(files[0], encoding="utf-8").read(), language="sql")
+        else:
+            st.info("The SQL file is not in the repository yet.")
 
 elif page == "📝 CFO memo":
     memo = """### Decision
