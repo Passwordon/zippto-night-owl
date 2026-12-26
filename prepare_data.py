@@ -19,7 +19,7 @@ share = (weekly.reindex(n.index.get_level_values('city')).to_numpy() / n)
 o['store_cost'] = 0.0
 o.loc[night,'store_cost'] = share.reindex(pd.MultiIndex.from_frame(o.loc[night,['city','week']])).to_numpy()
 o['margin'] = o.net_revenue - o.rider_cost - o.packaging - o.store_cost
-cols = ['order_id','customer_id','store_id','city','date','week','hour','band','since_launch','experiment_group','gmv','refund','margin','on_time']
+cols = ['order_id','customer_id','store_id','city','date','week','hour','band','since_launch','experiment_group','gmv','refund','margin','on_time','discount','delivery_fee','rider_cost']
 o[cols].round(4).to_csv('dashboard_data.csv.gz', index=False)
 check = o[o.since_launch].groupby('is_night').margin.mean().round(2)
 print(len(o), check.to_dict())
